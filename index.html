@@ -105,6 +105,11 @@
   .nav-cta{background:linear-gradient(120deg,var(--violet),var(--blue) 58%,var(--cyan))!important;color:#fff!important;
     padding:10px 20px!important;box-shadow:0 12px 28px -12px rgba(139,124,255,.95);transition:transform .22s ease,filter .22s ease}
   .nav-cta:hover{filter:brightness(1.12);transform:translateY(-2px)}
+  .motion-toggle{font:inherit;font-weight:700;font-size:14px;color:var(--ink-2);cursor:pointer;
+    background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.17);border-radius:999px;
+    padding:10px 16px;min-height:44px;margin-left:6px;white-space:nowrap;
+    transition:color .2s ease,border-color .2s ease}
+  .motion-toggle:hover{color:#fff;border-color:rgba(56,225,255,.65)}
   .menu-btn{display:none;width:44px;height:44px;border:1px solid var(--line);border-radius:13px;
     background:rgba(255,255,255,.06);color:#fff;cursor:pointer;place-items:center;flex:none}
   .menu-btn svg{width:22px;height:22px}
@@ -529,6 +534,7 @@
     .nav-links.open{display:flex}
     .nav-links a{padding:12px 15px;font-size:16px}
     .nav-cta{justify-content:center;margin-top:8px}
+    .motion-toggle{margin:8px 0 0}
     section{padding-top:60px}
     .projects,.ls-grid,.featured-cols{grid-template-columns:1fr}
     .project{padding:28px 24px}
@@ -557,15 +563,12 @@
     .reverse .marquee-group li{font-size:25px}
     .third .marquee-group li{font-size:17px}
   }
-  @media (prefers-reduced-motion: reduce){
-    html{scroll-behavior:auto}
-    *,*::before,*::after{animation:none!important;transition:none!important}
-    .reveal,.reveal .chips li,.reveal .soft li{opacity:1!important;transform:none!important;filter:none!important}
-    .caret{display:none}
-    .sec-head h2::after{transform:scaleX(1)}
-    .role,.project .prole,.stat b{-webkit-text-fill-color:currentColor;color:var(--cyan)}
-    .hero h1{-webkit-text-fill-color:#fff;color:#fff}
-  }
+  /* Motion off (nav toggle): everything settles, content stays visible */
+  html.no-anim{scroll-behavior:auto}
+  html.no-anim *,html.no-anim *::before,html.no-anim *::after{animation:none!important;transition:none!important}
+  html.no-anim .reveal,html.no-anim .reveal .chips li,html.no-anim .reveal .soft li{opacity:1!important;transform:none!important;filter:none!important}
+  html.no-anim .caret{display:none}
+  html.no-anim .sec-head h2::after{transform:scaleX(1)}
   @media print{
     .aurora,.stars,.cursor-glow,.scroll-progress,.caret,.code-chip,.marquee{display:none!important}
     .reveal,.reveal .chips li,.reveal .soft li{opacity:1!important;transform:none!important;filter:none!important}
@@ -573,9 +576,10 @@
   }
 </style>
 <script>
-  if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-    document.documentElement.classList.add('anim');
-  }
+  /* Animations are on by default for every visitor, whatever the
+     device motion setting says — the Motion toggle in the nav is
+     there for anyone who wants them off. */
+  document.documentElement.classList.add('anim');
 </script>
 </head>
 <body>
@@ -599,6 +603,7 @@
       <a href="#projects">Projects</a>
       <a href="#education">Education</a>
       <a class="nav-cta" href="#contact">Contact</a>
+      <button class="motion-toggle" id="motionToggle" type="button" aria-pressed="true" aria-label="Turn animations off">Motion on</button>
     </nav>
   </div>
 </header>
@@ -980,8 +985,34 @@
 
 <script>
 (function () {
-  var motionOK = document.documentElement.classList.contains('anim');
+  /* Animations start on for everyone; the nav Motion toggle flips this. */
+  var motionOK = true;
+  var restartTyping = function () {};
+  var restartStars = function () {};
   var finePointer = window.matchMedia('(hover: hover) and (pointer: fine)').matches;
+
+  /* Motion toggle */
+  var motionToggle = document.getElementById('motionToggle');
+  motionToggle.addEventListener('click', function () {
+    motionOK = !motionOK;
+    document.documentElement.classList.toggle('anim', motionOK);
+    document.documentElement.classList.toggle('no-anim', !motionOK);
+    motionToggle.setAttribute('aria-pressed', motionOK ? 'true' : 'false');
+    motionToggle.setAttribute('aria-label',
+      motionOK ? 'Turn animations off' : 'Turn animations on');
+    motionToggle.textContent = motionOK ? 'Motion on' : 'Motion off';
+    if (!motionOK) {
+      /* Never leave content hidden or mid-flight */
+      document.querySelectorAll('.reveal').forEach(function (el) {
+        el.classList.add('in', 'done');
+      });
+      var typedEl = document.getElementById('typedText');
+      if (typedEl) typedEl.textContent = 'Web Development';
+    } else {
+      restartTyping();
+      restartStars();
+    }
+  });
 
   /* Mobile menu */
   var menuBtn = document.getElementById('menuBtn');
@@ -1059,6 +1090,7 @@
     document.documentElement.classList.add('js-smooth');
 
     window.addEventListener('wheel', function (e) {
+      if (!motionOK) return;                            /* native scroll */
       if (e.ctrlKey || e.metaKey) return;               /* pinch zoom */
       if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
       var delta = e.deltaY;
@@ -1093,6 +1125,7 @@
     /* Eased anchor glides (nav links, back to top, view projects) */
     document.querySelectorAll('a[href^="#"]').forEach(function (link) {
       link.addEventListener('click', function (e) {
+        if (!motionOK) return;                          /* native jump */
         var hash = link.getAttribute('href');
         if (!hash || hash.length < 2) return;
         var dest;
@@ -1118,53 +1151,46 @@
         try { history.pushState(null, '', hash); } catch (err) { /* iframe */ }
       });
     });
-  } else {
-    /* Reduced motion: direct progress + nav state, no glide */
-    var ticking = false;
-    function onScroll() {
-      var max = maxScrollY();
-      var ratio = max > 0 ? clamp(window.scrollY / max, 0, 1) : 0;
-      progress.style.transform = 'scaleX(' + ratio + ')';
-      nav.classList.toggle('scrolled', window.scrollY > 12);
-      ticking = false;
-    }
-    window.addEventListener('scroll', function () {
-      if (!ticking) { ticking = true; window.requestAnimationFrame(onScroll); }
-    }, { passive: true });
-    onScroll();
   }
   nav.classList.toggle('scrolled', window.scrollY > 12);
 
   /* Typing effect */
   var typed = document.getElementById('typedText');
-  if (motionOK && typed) {
+  if (typed) {
     var phrases = [
       'Web Development',
       'Blockchain-Based Secure Systems',
       'Machine Learning with YOLOv8',
       'Data Analysis'
     ];
-    var pi = 0, ci = phrases[0].length, deleting = false;
+    var pi = 0, ci = phrases[0].length, deleting = false, typeTimer = null;
     function typeStep() {
+      if (!motionOK) { typed.textContent = phrases[0]; return; }
       var word = phrases[pi];
       if (!deleting) {
         ci++;
         typed.textContent = word.slice(0, ci);
-        if (ci >= word.length) { deleting = true; setTimeout(typeStep, 2100); return; }
-        setTimeout(typeStep, 42);
+        if (ci >= word.length) { deleting = true; typeTimer = setTimeout(typeStep, 2100); return; }
+        typeTimer = setTimeout(typeStep, 42);
       } else {
         ci--;
         typed.textContent = word.slice(0, Math.max(0, ci));
         if (ci <= 0) {
           deleting = false;
           pi = (pi + 1) % phrases.length;
-          setTimeout(typeStep, 380);
+          typeTimer = setTimeout(typeStep, 380);
           return;
         }
-        setTimeout(typeStep, 18);
+        typeTimer = setTimeout(typeStep, 18);
       }
     }
-    setTimeout(function () { deleting = true; typeStep(); }, 2400);
+    restartTyping = function () {
+      clearTimeout(typeTimer);
+      pi = 0; ci = phrases[0].length; deleting = true;
+      typed.textContent = phrases[0];
+      typeTimer = setTimeout(typeStep, 1200);
+    };
+    typeTimer = setTimeout(function () { deleting = true; typeStep(); }, 2400);
   }
 
   /* Animated counters */
@@ -1239,6 +1265,7 @@
   var glow = document.getElementById('cursorGlow');
   if (motionOK && finePointer) {
     hero.addEventListener('pointermove', function (e) {
+      if (!motionOK) return;
       var r = hero.getBoundingClientRect();
       heroTarget.x = ((e.clientX - r.left) / r.width - 0.5) * 2;
       heroTarget.y = ((e.clientY - r.top) / r.height - 0.5) * 2;
@@ -1248,6 +1275,7 @@
       heroTarget.y = 0;
     });
     window.addEventListener('pointermove', function (e) {
+      if (!motionOK) return;
       cursorTarget.x = e.clientX;
       cursorTarget.y = e.clientY;
       glow.classList.add('on');
@@ -1265,6 +1293,7 @@
       };
       tiltCards.push(st);
       card.addEventListener('pointermove', function (e) {
+        if (!motionOK) return;
         var r = card.getBoundingClientRect();
         var px = (e.clientX - r.left) / r.width;
         var py = (e.clientY - r.top) / r.height;
@@ -1287,6 +1316,7 @@
   if (motionOK && finePointer) {
     document.querySelectorAll('.btn').forEach(function (btn) {
       btn.addEventListener('pointermove', function (e) {
+        if (!motionOK) return;
         var r = btn.getBoundingClientRect();
         var dx = e.clientX - (r.left + r.width / 2);
         var dy = e.clientY - (r.top + r.height / 2);
@@ -1414,10 +1444,53 @@
     var velSkew = 0, skewApplied = false;
     var lastTs = null;
     var heroApplied = false;
+    var motionCleared = false;
     function motionLoop(ts) {
       var dt = lastTs === null ? 0.016 : clamp((ts - lastTs) / 1000, 0.001, 0.05);
       lastTs = ts;
       var ease = function (rate) { return 1 - Math.exp(-dt * rate); };
+
+      /* Motion toggled off: settle everything, keep progress + nav live */
+      if (!motionOK) {
+        if (!motionCleared) {
+          motionCleared = true;
+          wheelActive = false;
+          anchorAnim = null;
+          document.documentElement.classList.remove('anchor-gliding');
+          if (auroraEl) auroraEl.style.transform = '';
+          if (heroInEl) {
+            heroInEl.style.transform = '';
+            heroInEl.style.filter = '';
+            heroInEl.style.opacity = '';
+          }
+          heroApplied = false;
+          for (var ci2 = 0; ci2 < skewEls.length; ci2++) skewEls[ci2].style.transform = '';
+          skewApplied = false; velSkew = 0;
+          if (hero) { hero.style.setProperty('--mx', '0'); hero.style.setProperty('--my', '0'); }
+          if (marquee) {
+            marquee.el.style.transform = '';
+            marquee.tracks.forEach(function (tr) { tr.el.style.transform = ''; });
+          }
+          if (glow) { glow.classList.remove('on'); glow.style.transform = ''; }
+          for (var ti = 0; ti < tiltCards.length; ti++) {
+            tiltCards[ti].el.style.transform = '';
+            tiltCards[ti].hover = false;
+            tiltCards[ti].trx = 0; tiltCards[ti].try_ = 0; tiltCards[ti].tty = 0;
+          }
+          document.querySelectorAll('.btn').forEach(function (btn) { btn.style.transform = ''; });
+        }
+        var maxOff = maxScrollY();
+        progressSmooth = maxOff > 0 ? clamp(window.scrollY / maxOff, 0, 1) : 0;
+        progress.style.transform = 'scaleX(' + progressSmooth.toFixed(4) + ')';
+        nav.classList.toggle('scrolled', window.scrollY > 12);
+        prevY = window.scrollY;
+        smoothY = window.scrollY;
+        scrollVel = 0;
+        wheelTarget = window.scrollY;
+        window.requestAnimationFrame(motionLoop);
+        return;
+      }
+      motionCleared = false;
 
       /* Native jump (scrollbar, keyboard, find) cancels any glide */
       if ((wheelActive || anchorAnim) && lastSetY !== null &&
@@ -1620,6 +1693,7 @@
       }
     }
     function draw(ts) {
+      if (!motionOK) { ctx.clearRect(0, 0, W, H); raf = null; return; }
       ctx.clearRect(0, 0, W, H);
       var t = ts / 1000;
       for (var i = 0; i < stars.length; i++) {
@@ -1649,6 +1723,9 @@
     }
     resize();
     raf = window.requestAnimationFrame(draw);
+    restartStars = function () {
+      if (!raf && !document.hidden) raf = window.requestAnimationFrame(draw);
+    };
     var resizeTimer = null;
     window.addEventListener('resize', function () {
       clearTimeout(resizeTimer);
